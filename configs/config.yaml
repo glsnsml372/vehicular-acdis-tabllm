@@ -1,0 +1,27 @@
+﻿project:
+  name: vehicular-acdis-tabllm
+  reference_doi: 10.1016/j.engappai.2025.111563
+  # Makalede acik seed belirtilmemis; raporda kendi seciminiz olarak yazin.
+  seeds: [42, 101, 202, 303, 404]
+
+split:
+  strategy: stratified_holdout
+  train_ratio: 0.8
+  test_ratio: 0.2
+  repeats: 5
+
+training:
+  epochs: 50
+  batch_size_rtx4060: 128
+  batch_size_rtx3050: 64
+  learning_rate: 0.001
+  optimizer: adam
+
+vae:
+  latent_dim: 32
+
+feif:
+  n_estimators: 100
+  max_depth: 10
+  split_threshold: 0.05
+  threshold_sigma_multiplier: 2.0
