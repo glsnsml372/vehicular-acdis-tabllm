@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Multi-Feature Fusion for Anomaly Detection in Vehicular Networks (RoBERTa + TCN + TabLLM)
 
 Reproduction of the A-CIDS baseline (Frimpong et al., 2025) and a triple-fusion extension (**RoBERTa + TCN + TabLLM**) for vehicular fog computing networks.
@@ -28,6 +27,3 @@ git clone [https://github.com/glsnsml372/vehicular-acdis-tabllm.git](https://git
 cd vehicular-acdis-tabllm
 python -m venv venv
 .\venv\Scripts\Activate.ps1
-=======
-# vehicular-acdis-tabllm
->>>>>>> fc5d6dbd3ccdcc4053fa7c49a4836acdd3b5ac2a
