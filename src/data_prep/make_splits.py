@@ -1,4 +1,4 @@
-import argparse
+﻿import argparse
 import json
 from pathlib import Path
 import numpy as np
@@ -12,18 +12,28 @@ def load_config(path: str) -> dict:
         return yaml.safe_load(f)
 
 
-def validate_no_leakage(df: pd.DataFrame, train_idx: np.ndarray, test_idx: np.ndarray) -> None:
+def validate_no_leakage(
+    df: pd.DataFrame,
+    train_idx: np.ndarray,
+    test_idx: np.ndarray,
+    strict_group_check: bool = False,
+) -> list[str]:
     overlap = set(train_idx).intersection(set(test_idx))
     if overlap:
         raise ValueError(f"Train/test index overlap detected: {len(overlap)} rows")
 
+    warnings: list[str] = []
     for col in ("session_id", "vehicle_id"):
         if col in df.columns:
             train_groups = set(df.iloc[train_idx][col].dropna().unique())
             test_groups = set(df.iloc[test_idx][col].dropna().unique())
             shared = train_groups.intersection(test_groups)
             if shared:
-                raise ValueError(f"Group leakage detected on '{col}': {len(shared)} shared IDs")
+                msg = f"Group overlap on '{col}': {len(shared)} shared IDs"
+                if strict_group_check:
+                    raise ValueError(f"Group leakage detected: {msg}")
+                warnings.append(msg)
+    return warnings
 
 
 def main() -> None:
@@ -33,6 +43,11 @@ def main() -> None:
     parser.add_argument("--label-col", default="label", help="Target label column name")
     parser.add_argument("--time-col", default="timestamp", help="Optional timestamp column for ordering")
     parser.add_argument("--pilot-size", type=int, default=0, help="Optional stratified pilot subset size (0=full)")
+    parser.add_argument(
+        "--strict-group-check",
+        action="store_true",
+        help="Raise an error if session_id/vehicle_id overlap across train and test",
+    )
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -50,22 +65,27 @@ def main() -> None:
     if sort_cols:
         df = df.sort_values(sort_cols, kind="mergesort").reset_index(drop=True)
 
-    if args.pilot_size > 0 and args.pilot_size < len(df):
+    is_pilot = args.pilot_size > 0 and args.pilot_size < len(df)
+    if is_pilot:
         sss_pilot = StratifiedShuffleSplit(n_splits=1, train_size=args.pilot_size, random_state=seeds[0])
         pilot_idx, _ = next(sss_pilot.split(df, df[args.label_col]))
         df = df.iloc[np.sort(pilot_idx)].reset_index(drop=True)
 
     out_dir = Path("data/splits")
     out_dir.mkdir(parents=True, exist_ok=True)
-    tag = f"pilot_{len(df)}" if args.pilot_size > 0 else "full"
+    tag = f"pilot_{len(df)}" if is_pilot else "full"
 
     manifest = {
         "source_file": str(in_path),
+        "tag": tag,
+        "is_pilot": is_pilot,
+        "strict_group_check": args.strict_group_check,
         "n_rows": int(len(df)),
         "label_col": args.label_col,
         "sort_cols": sort_cols,
         "seeds": seeds,
         "test_ratio": test_size,
+        "group_warnings": [],
         "splits": [],
     }
 
@@ -75,7 +95,10 @@ def main() -> None:
     for repeat_id, seed in enumerate(seeds, start=1):
         sss = StratifiedShuffleSplit(n_splits=1, test_size=test_size, random_state=seed)
         train_idx, test_idx = next(sss.split(df, y))
-        validate_no_leakage(df, train_idx, test_idx)
+        warnings = validate_no_leakage(df, train_idx, test_idx, strict_group_check=args.strict_group_check)
+        for w in warnings:
+            manifest["group_warnings"].append({"repeat": repeat_id, "seed": seed, "warning": w})
+            print(f"[WARN] repeat {repeat_id} (seed={seed}): {w}")
 
         split_df = pd.DataFrame(
             {

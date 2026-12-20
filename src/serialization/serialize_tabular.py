@@ -1,24 +1,26 @@
-import argparse
+﻿import argparse
 from pathlib import Path
 import pandas as pd
 
 
-def row_to_text(row: pd.Series, feature_cols: list[str], template: str = "kv") -> str:
-    parts = []
+def format_row_text(row_dict: dict, feature_cols: list[str], template: str = "kv", max_chars: int = 1024) -> str:
+    sep = ", " if template == "natural" else "; "
+    parts: list[str] = []
+    current_len = 0
+
     for col in feature_cols:
-        val = row[col]
+        val = row_dict[col]
         if pd.isna(val):
             continue
-        if isinstance(val, float):
-            val_str = f"{val:.4f}"
-        else:
-            val_str = str(val)
-        if template == "natural":
-            parts.append(f"the {col.replace('_', ' ')} is {val_str}")
-        else:
-            parts.append(f"{col}: {val_str}")
-    sep = ", " if template == "natural" else "; "
-    return sep.join(parts) + "."
+        val_str = f"{val:.4f}" if isinstance(val, float) else str(val)
+        part = f"the {col.replace('_', ' ')} is {val_str}" if template == "natural" else f"{col}: {val_str}"
+        add_len = len(part) + (len(sep) if parts else 0) + 1
+        if parts and current_len + add_len > max_chars:
+            break
+        parts.append(part)
+        current_len += add_len
+
+    return (sep.join(parts) + ".")[:max_chars]
 
 
 def main() -> None:
@@ -42,7 +44,10 @@ def main() -> None:
     if not feat_cols:
         raise ValueError("No feature columns left to serialize after excluding metadata/label columns")
 
-    texts = [row_to_text(row, feat_cols, template=args.template)[: args.max_chars] for _, row in df.iterrows()]
+    texts: list[str] = []
+    for row in df[feat_cols].itertuples(index=False):
+        row_dict = dict(zip(feat_cols, row))
+        texts.append(format_row_text(row_dict, feat_cols, template=args.template, max_chars=args.max_chars))
 
     out_df = pd.DataFrame({"row_id": df["row_id"].astype("int64"), "text": texts})
     if args.label_col in df.columns:

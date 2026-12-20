@@ -1,4 +1,4 @@
-import argparse
+﻿import argparse
 import json
 from pathlib import Path
 import pandas as pd
@@ -19,15 +19,30 @@ def main() -> None:
         raise FileNotFoundError(f"No metric JSON files found in {metrics_dir}")
 
     df = pd.DataFrame(records)
+    if "dataset" not in df.columns:
+        df["dataset"] = "unspecified"
+
     metric_cols = [
         c
-        for c in ("precision", "recall", "f1", "macro_f1", "fpr", "auc", "inference_time_ms_per_sample")
+        for c in (
+            "precision",
+            "recall",
+            "f1",
+            "macro_f1",
+            "fpr",
+            "auc",
+            "inference_time_ms_per_sample",
+            "inference_time_ms_total",
+        )
         if c in df.columns
     ]
 
-    summary = df.groupby("experiment")[metric_cols].agg(["mean", "std"]).round(4)
+    group_cols = ["dataset", "experiment"]
+    counts = df.groupby(group_cols, dropna=False).size().rename("n_runs").reset_index()
+
+    summary = df.groupby(group_cols, dropna=False)[metric_cols].agg(["mean", "std"]).round(4)
     summary.columns = [f"{col}_{stat}" for col, stat in summary.columns]
-    summary = summary.reset_index()
+    summary = counts.merge(summary.reset_index(), on=group_cols, how="left")
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
